@@ -1,0 +1,85 @@
+# Cấu hình Zalo Camera Bot Group (copy sang config.yaml để sử dụng)
+
+bot:
+  token: "${ZALO_BOT_TOKEN}"
+  # polling (mặc định cho local/LAN) hoặc webhook (khuyên dùng cho production có HTTPS công khai)
+  mode: "${ZALO_BOT_MODE:-polling}"
+  poll_timeout: 25
+  webhook_public_url: "${ZALO_WEBHOOK_URL:-}"
+  webhook_secret: "${ZALO_WEBHOOK_SECRET:-}"
+  webhook_path: "/zalo/webhook"
+  # Bật true nếu muốn tự động gọi deleteWebhook khi chuyển từ webhook về polling
+  clear_webhook_on_polling: false
+
+security:
+  allowed_chat_ids:
+    - "${ZALO_CHAT_IDS}"
+  admin_user_ids: []
+  # Cho phép lệnh /id hoạt động để tìm chat_id nhóm mới (nên tắt sau khi đã lấy đủ ID)
+  discovery_mode: true
+  alert_api_token: "${ALERT_API_TOKEN:-}"
+
+cooldown:
+  # Chống bão tin nhắn (tránh cạn hạn mức Zalo Bot hàng tháng)
+  default_seconds: 60
+  per_camera:
+    cong_truoc: 45
+    san_sau: 90
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+
+cameras:
+  # 1. Hikvision ISAPI HTTP Snapshot (hỗ trợ tự động RFC 2617 Digest Auth)
+  - id: cong_truoc
+    name: "Cổng Trước"
+    type: http
+    url: "http://192.168.1.50/ISAPI/Streaming/channels/101/picture"
+    username: "${CAM_USER}"
+    password: "${CAM_PASS}"
+    auth: digest
+    verify_ssl: false
+    timeout: 12
+    aliases: ["cong", "cam1", "gate"]
+    enabled: true
+
+  # 2. Dahua CGI HTTP Snapshot (hỗ trợ auto Basic/Digest Auth)
+  - id: san_sau
+    name: "Sân Sau"
+    type: http
+    url: "http://192.168.1.51/cgi-bin/snapshot.cgi?channel=1"
+    username: "${CAM_USER}"
+    password: "${CAM_PASS}"
+    auth: auto
+    timeout: 12
+    aliases: ["san", "cam2", "backyard"]
+    enabled: true
+
+  # 3. Camera RTSP bất kỳ qua ffmpeg (hỗ trợ cả /cam và /clip quay MP4 ngắn)
+  - id: phong_khach
+    name: "Phòng Khách"
+    type: rtsp
+    rtsp_url: "rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.52:554/h264Preview_01_sub"
+    timeout: 15
+    clip_duration: 8
+    aliases: ["pk", "cam3", "living"]
+    enabled: false
+
+  # 4. Frigate NVR (lấy ảnh snapshot & video clip sự kiện)
+  - id: nha_xe
+    name: "Nhà Xe (Frigate)"
+    type: frigate
+    frigate_url: "http://192.168.1.10:5000"
+    frigate_camera: "garage"
+    timeout: 12
+    aliases: ["garage", "xe"]
+    enabled: false
+
+  # 5. File ảnh local hoặc thư mục NVR upload FTP (tự động chọn file mới nhất)
+  - id: kho_hang
+    name: "Kho Hàng (FTP/Local)"
+    type: file
+    file_path: "/app/snapshots/warehouse"
+    aliases: ["kho"]
+    enabled: false

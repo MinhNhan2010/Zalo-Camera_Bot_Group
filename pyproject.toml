@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zalo-camera-bot"
+version = "2.0.0"
+description = "Zalo Bot Platform Camera Group Bot (Standalone Docker service + Home Assistant HACS integration)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.9.0,<4.0.0",
+    "PyYAML>=6.0.1,<7.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+[project.scripts]
+zalo-camera-bot = "zalo_camera_bot.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["zalo_camera_bot*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"

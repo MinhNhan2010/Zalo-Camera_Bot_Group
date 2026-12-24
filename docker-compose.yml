@@ -1,0 +1,14 @@
+services:
+  zalo-camera-bot:
+    build: .
+    container_name: zalo-camera-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./snapshots:/app/snapshots:ro
+    # Dùng network_mode: host nếu camera nằm cùng VLAN LAN và bạn cần kết nối trực tiếp RTSP/HTTP
+    # network_mode: host

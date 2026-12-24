@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Zalo Camera Bot",
+        "description": "Enter your Bot Token from Zalo Bot Creator. Leave Chat ID blank to auto-detect from the latest group message (@mention or reply to the bot first).",
+        "data": {
+          "bot_token": "Bot Token",
+          "chat_id": "Group / Chat ID (optional)",
+          "name": "Display Name (optional)",
+          "parse_mode": "Default Format (parse_mode)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to Zalo Bot Platform API.",
+      "invalid_auth": "Invalid Bot Token.",
+      "no_chat_id_found": "Could not auto-detect Chat ID. Click Submit first, then within 15 seconds Reply to a bot message or @mention the bot in your Zalo group — or enter Chat ID manually.",
+      "bot_cannot_join_groups": "This bot has 'can_join_groups' disabled in Zalo Bot Creator, or no group message was received. Enable group joining or enter Chat ID manually.",
+      "webhook_conflict": "Bot has an active Webhook, so auto-detect via getUpdates is disabled. Please enter Chat ID manually or delete the webhook first.",
+      "unknown": "Unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Zalo Bot + Chat ID pair is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zalo Camera Bot Settings",
+        "data": {
+          "chat_id": "Default Group / Chat ID",
+          "parse_mode": "Default Format (parse_mode)",
+          "mode": "Receive Mode (Polling / Webhook)",
+          "enable_polling": "Listen for incoming messages (Polling mode)",
+          "webhook_url": "Public HTTPS Webhook URL (optional, Webhook mode)",
+          "webhook_secret": "Webhook Secret Token (8-256 chars, Webhook mode)",
+          "enable_camera_commands": "Enable built-in /cams and /snap group commands",
+          "cooldown_seconds": "Default camera snapshot cooldown (seconds)"
+        }
+      }
+    },
+    "error": {
+      "invalid_webhook_url": "Webhook URL must start with https://",
+      "invalid_webhook_secret": "Webhook secret token must be between 8 and 256 characters."
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kết nối Zalo Camera Bot",
+        "description": "Nhập Bot Token từ Zalo Bot Creator. Có thể để trống Chat ID để tự động nhận diện từ tin nhắn mới nhất trong nhóm (hãy @tag hoặc reply bot trong nhóm trước).",
+        "data": {
+          "bot_token": "Bot Token",
+          "chat_id": "ID Nhóm / Chat ID (tùy chọn)",
+          "name": "Tên hiển thị (tùy chọn)",
+          "parse_mode": "Định dạng mặc định (parse_mode)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Không thể kết nối tới máy chủ Zalo Bot Platform.",
+      "invalid_auth": "Bot Token không hợp lệ.",
+      "no_chat_id_found": "Không tìm thấy Chat ID. Hãy bấm Gửi (Submit) trước, rồi trong 15 giây vào nhóm Zalo bấm Trả lời (Reply) tin nhắn của bot hoặc @tên_bot — hoặc nhập Chat ID thủ công.",
+      "bot_cannot_join_groups": "Bot chưa được bật quyền tham gia nhóm (can_join_groups=false) trong Zalo Bot Creator hoặc chưa nhận được tin nhắn nhóm.",
+      "webhook_conflict": "Bot đang bật Webhook nên không thể tự dò Chat ID qua getUpdates. Vui lòng nhập Chat ID thủ công hoặc tắt Webhook trước.",
+      "unknown": "Đã xảy ra lỗi không xác định."
+    },
+    "abort": {
+      "already_configured": "Bot và Chat ID này đã được cấu hình."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cài đặt Zalo Camera Bot",
+        "data": {
+          "chat_id": "ID Nhóm / Chat ID mặc định",
+          "parse_mode": "Định dạng mặc định (parse_mode)",
+          "mode": "Chế độ nhận tin (Polling / Webhook)",
+          "enable_polling": "Lắng nghe tin nhắn đến (chế độ Polling)",
+          "webhook_url": "Webhook URL HTTPS công khai (tùy chọn, chế độ Webhook)",
+          "webhook_secret": "Webhook Secret Token (8-256 ký tự, chế độ Webhook)",
+          "enable_camera_commands": "Bật lệnh camera tích hợp (/cams, /snap) trong nhóm",
+          "cooldown_seconds": "Thời gian chờ chống spam mặc định (giây)"
+        }
+      }
+    },
+    "error": {
+      "invalid_webhook_url": "Webhook URL phải bắt đầu bằng https://",
+      "invalid_webhook_secret": "Webhook Secret Token phải dài từ 8 đến 256 ký tự."
+    }
+  }
+}

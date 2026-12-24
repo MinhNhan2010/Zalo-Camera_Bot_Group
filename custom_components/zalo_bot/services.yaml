@@ -1,0 +1,278 @@
+send_message:
+  name: Send message
+  description: Send a text notification (or colored rich-text alert) to a Zalo group or user chat via Zalo Bot.
+  fields:
+    message:
+      name: Message
+      description: Text content to send (automatically split if longer than 2000 characters).
+      required: true
+      example: "Phát hiện chuyển động ở cổng trước!"
+      selector:
+        text:
+          multiline: true
+    title:
+      name: Title
+      description: Optional title prepended to the message.
+      required: false
+      example: "Cảnh báo an ninh"
+      selector:
+        text:
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    parse_mode:
+      name: Parse mode
+      description: Optional formatting mode (markdown, html, or empty for plain text). Ignored when alert_level is set.
+      required: false
+      selector:
+        select:
+          options:
+            - label: Plain text
+              value: ""
+            - label: Markdown
+              value: "markdown"
+            - label: HTML
+              value: "html"
+    alert_level:
+      name: Alert level (Zalo text_styles)
+      description: Apply Zalo colored bold header styling (uses UTF-16 text_styles instead of parse_mode).
+      required: false
+      selector:
+        select:
+          options:
+            - label: None
+              value: ""
+            - label: Critical (Red)
+              value: "critical"
+            - label: Warning (Orange)
+              value: "warning"
+            - label: Notice (Yellow)
+              value: "notice"
+            - label: Info (Green)
+              value: "info"
+            - label: OK (Green)
+              value: "ok"
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+send_photo:
+  name: Send photo
+  description: Send an image (public HTTPS URL, LAN HTTP URL auto-downloaded, or allowlisted local file) to a Zalo group or chat.
+  fields:
+    photo:
+      name: Photo
+      description: Public HTTPS URL (<= 2MB), LAN HTTP URL (auto-downloaded & uploaded <= 10MB), or allowlisted local file path (<= 10MB).
+      required: true
+      example: "/config/www/snapshot.jpg"
+      selector:
+        text:
+    caption:
+      name: Caption
+      description: Optional caption accompanying the photo (up to 2000 characters).
+      required: false
+      selector:
+        text:
+          multiline: true
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    force_upload:
+      name: Force multipart upload
+      description: Always download HTTPS URLs and upload via multipart/form-data (up to 10MB).
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+send_file:
+  name: Send file
+  description: Send a document or short video clip (.mp4, .mov, .pdf, etc.) to a Zalo group or chat.
+  fields:
+    file:
+      name: File
+      description: Public HTTPS URL (<= 20MB), LAN HTTP URL, or allowlisted local file path (<= 50MB).
+      required: true
+      example: "/config/www/clip.mp4"
+      selector:
+        text:
+    file_name:
+      name: File name
+      description: Optional display filename (must have a Zalo-supported extension).
+      required: false
+      selector:
+        text:
+    caption:
+      name: Caption
+      description: Optional caption accompanying the file (up to 2000 characters).
+      required: false
+      selector:
+        text:
+          multiline: true
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    force_upload:
+      name: Force multipart upload
+      description: Always download HTTPS URLs and upload via multipart/form-data (up to 50MB).
+      required: false
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+send_camera_snapshot:
+  name: Send camera snapshot
+  description: Capture a live image directly from a Home Assistant camera entity in memory and send it to a Zalo group.
+  fields:
+    entity_id:
+      name: Camera entity
+      description: Home Assistant camera entity ID (e.g. camera.front_gate).
+      required: true
+      selector:
+        entity:
+          domain: camera
+    caption:
+      name: Caption
+      description: Optional caption accompanying the snapshot.
+      required: false
+      selector:
+        text:
+          multiline: true
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    cooldown_seconds:
+      name: Cooldown seconds
+      description: Suppress repeated alerts for the same camera and chat within this interval (0 disables).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 3600
+          mode: box
+    send_chat_action:
+      name: Send typing indicator
+      description: Send best-effort typing indicator before grabbing the snapshot.
+      required: false
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+send_chat_action:
+  name: Send chat action
+  description: Show a chat action indicator (e.g. typing) in the target Zalo chat or group.
+  fields:
+    action:
+      name: Action
+      description: Chat action name.
+      required: false
+      default: "typing"
+      selector:
+        text:
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+get_updates:
+  name: Get updates
+  description: Fetch recent updates via long polling to discover group chat_id (requires no active webhook).
+  fields:
+    timeout:
+      name: Timeout (seconds)
+      description: Long polling timeout (1-30 seconds).
+      required: false
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 30
+          mode: box
+    offset:
+      name: Offset
+      description: Optional update offset.
+      required: false
+      selector:
+        number:
+          mode: box
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+set_webhook:
+  name: Set webhook
+  description: Register an HTTPS webhook URL and secret token with Zalo Bot Platform.
+  fields:
+    url:
+      name: Webhook URL
+      description: Public HTTPS webhook URL (must not be localhost or private IP).
+      required: true
+      selector:
+        text:
+    secret_token:
+      name: Secret token
+      description: Secret token (8-256 characters) sent in X-Bot-Api-Secret-Token header.
+      required: true
+      selector:
+        text:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+delete_webhook:
+  name: Delete webhook
+  description: Remove the active webhook on Zalo Bot Platform so long polling can be used again.
+  fields:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
