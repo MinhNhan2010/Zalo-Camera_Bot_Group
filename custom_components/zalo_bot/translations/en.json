@@ -35,8 +35,11 @@
           "enable_polling": "Listen for incoming messages (Polling mode)",
           "webhook_url": "Public HTTPS Webhook URL (optional, Webhook mode)",
           "webhook_secret": "Webhook Secret Token (8-256 chars, Webhook mode)",
-          "enable_camera_commands": "Enable built-in /cams and /snap group commands",
-          "cooldown_seconds": "Default camera snapshot cooldown (seconds)"
+          "enable_camera_commands": "Enable built-in /cams, /snap, /all, and /hoi group commands",
+          "cooldown_seconds": "Default camera snapshot cooldown (seconds)",
+          "vision_api_key": "AI Vision API Key (optional, Gemini/OpenAI)",
+          "vision_base_url": "AI Vision OpenAI-compatible Base URL",
+          "vision_model": "AI Vision Model (default: gemini-3.6-flash)"
         }
       }
     },

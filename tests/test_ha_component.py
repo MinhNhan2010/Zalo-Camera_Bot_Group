@@ -200,7 +200,12 @@ async def test_send_camera_snapshot_cooldown_and_allowlist() -> None:
         client = MagicMock()
         client.bot_id = "333444"
         client.get_me = AsyncMock(return_value={"account_name": "Bot Camera"})
-        client.get_updates = AsyncMock(side_effect=lambda **kw: asyncio.sleep(10))
+
+        async def _blocking_updates(timeout=25, offset=None):
+            await asyncio.sleep(10)
+            return None
+
+        client.get_updates = AsyncMock(side_effect=_blocking_updates)
         client.try_send_chat_action = AsyncMock()
         client.send_photo = AsyncMock(return_value={"message_id": "cam_p1"})
         mock_client_cls.return_value = client

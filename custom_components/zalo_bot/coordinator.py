@@ -1,9 +1,11 @@
-"""Shared per-bot coordinator handling polling, webhooks, and camera commands."""
+"""Shared per-bot coordinator handling polling, webhooks, stats, and camera commands."""
 
 from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Callable
+from datetime import datetime
 import hmac
 import logging
 from typing import Any
@@ -13,23 +15,31 @@ from homeassistant.components import webhook as ha_webhook
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
     ZaloBotApiClient,
     ZaloBotApiError,
     ZaloBotAuthError,
     ZaloBotError,
+    detect_image_mime,
     normalize_updates,
     parse_incoming_message,
 )
+from .collage import compose_collage
 from .const import (
     CONF_CHAT_ID,
     CONF_ENABLE_CAMERA_COMMANDS,
     CONF_ENABLE_POLLING,
     CONF_MODE,
+    CONF_VISION_API_KEY,
+    CONF_VISION_BASE_URL,
+    CONF_VISION_MODEL,
     CONF_WEBHOOK_SECRET,
     CONF_WEBHOOK_URL,
     DEFAULT_POLL_TIMEOUT,
+    DEFAULT_VISION_BASE_URL,
+    DEFAULT_VISION_MODEL,
     DOMAIN,
     EVENT_ZALO_BOT_MESSAGE,
     MODE_POLLING,
@@ -37,6 +47,7 @@ from .const import (
     WEBHOOK_SECRET_HEADER,
 )
 from .cooldown import CooldownManager
+from .vision import VisionAnalyzer, VisionError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,8 +63,12 @@ def _entry_mode(entry: ConfigEntry) -> str:
     return MODE_POLLING
 
 
+def _current_month() -> str:
+    return datetime.now().strftime("%Y-%m")
+
+
 class ZaloBotCoordinator:
-    """Manage a single inbound transport (polling or webhook) per bot_id."""
+    """Manage a single inbound transport, monthly quota stats, and commands per bot_id."""
 
     def __init__(
         self,
@@ -74,9 +89,110 @@ class ZaloBotCoordinator:
         self._seen_ids: deque[str] = deque(maxlen=500)
         self._bg_tasks: set[asyncio.Task[None]] = set()
 
+        self.stats_month: str = _current_month()
+        self.messages_sent: int = 0
+        self.photos_sent: int = 0
+        self.files_sent: int = 0
+        self._stats_listeners: list[Callable[[], None]] = []
+        self._store: Any = self._init_store()
+        self._stats_loaded: bool = False
+
+    def _init_store(self) -> Any:
+        try:
+            from homeassistant.helpers.storage import Store
+
+            return Store(self.hass, 1, f"{DOMAIN}_{self.bot_id}_stats")
+        except Exception:  # noqa: BLE001
+            return None
+
+    @property
+    def monthly_sent_total(self) -> int:
+        self._roll_month_if_needed()
+        return self.messages_sent + self.photos_sent + self.files_sent
+
+    def add_stats_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Subscribe to monthly counter updates."""
+        self._stats_listeners.append(callback)
+
+        def _unsub() -> None:
+            if callback in self._stats_listeners:
+                self._stats_listeners.remove(callback)
+
+        return _unsub
+
+    def _roll_month_if_needed(self) -> None:
+        now_month = _current_month()
+        if self.stats_month != now_month:
+            self.stats_month = now_month
+            self.messages_sent = 0
+            self.photos_sent = 0
+            self.files_sent = 0
+
+    async def async_load_stats(self) -> None:
+        """Load persisted monthly counters from HA Store once."""
+        if self._stats_loaded or self._store is None:
+            self._stats_loaded = True
+            return
+        self._stats_loaded = True
+        try:
+            data = await self._store.async_load()
+            if isinstance(data, dict) and data.get("month") == _current_month():
+                self.stats_month = data["month"]
+                self.messages_sent = int(data.get("messages_sent", 0))
+                self.photos_sent = int(data.get("photos_sent", 0))
+                self.files_sent = int(data.get("files_sent", 0))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not load HA stats store for %s: %s", self.bot_id, err)
+
+    async def async_record_sent(self, kind: str) -> None:
+        """Increment monthly send count, notify sensors, and persist via Store."""
+        self._roll_month_if_needed()
+        if kind == "message":
+            self.messages_sent += 1
+        elif kind == "photo":
+            self.photos_sent += 1
+        elif kind == "file":
+            self.files_sent += 1
+
+        for listener in list(self._stats_listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001
+                pass
+
+        if self._store is not None:
+            try:
+                await self._store.async_save(
+                    {
+                        "month": self.stats_month,
+                        "messages_sent": self.messages_sent,
+                        "photos_sent": self.photos_sent,
+                        "files_sent": self.files_sent,
+                    }
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Could not persist HA stats for %s: %s", self.bot_id, err)
+
     def get_entry_chat_id(self, entry: ConfigEntry) -> str:
         """Return effective chat_id for an attached config entry."""
         return str(_entry_opt(entry, CONF_CHAT_ID, ""))
+
+    def build_vision_analyzer(self, entry: ConfigEntry) -> VisionAnalyzer | None:
+        """Build a VisionAnalyzer for an entry when vision_api_key is configured."""
+        api_key = str(_entry_opt(entry, CONF_VISION_API_KEY, "")).strip()
+        if not api_key:
+            return None
+        base_url = str(
+            _entry_opt(entry, CONF_VISION_BASE_URL, DEFAULT_VISION_BASE_URL)
+        ).strip()
+        model = str(_entry_opt(entry, CONF_VISION_MODEL, DEFAULT_VISION_MODEL)).strip()
+        session = async_get_clientsession(self.hass)
+        return VisionAnalyzer(
+            session,
+            api_key=api_key,
+            base_url=base_url or DEFAULT_VISION_BASE_URL,
+            model=model or DEFAULT_VISION_MODEL,
+        )
 
     async def async_ensure_bot_info(self) -> None:
         """Lazily fetch bot display name for accurate @Bot Name parsing."""
@@ -96,6 +212,7 @@ class ZaloBotCoordinator:
     async def async_attach_entry(self, entry: ConfigEntry) -> None:
         """Attach a config entry and synchronize the single bot listener."""
         self.entries[entry.entry_id] = entry
+        await self.async_load_stats()
         await self.async_ensure_bot_info()
         await self.async_reconfigure()
 
@@ -109,11 +226,7 @@ class ZaloBotCoordinator:
         return False
 
     async def async_shutdown(self) -> None:
-        """Stop polling and unregister local webhook handler.
-
-        Intentionally does NOT call deleteWebhook on Zalo's server so restarts
-        and reloads do not lose incoming events during downtime.
-        """
+        """Stop polling and unregister local webhook handler."""
         self._stop_polling()
         self._unregister_local_webhook()
         for task in list(self._bg_tasks):
@@ -214,16 +327,12 @@ class ZaloBotCoordinator:
                 self.bot_id,
                 WEBHOOK_SECRET_HEADER,
             )
-            return web.json_response(
-                {"ok": False, "error": "forbidden"}, status=403
-            )
+            return web.json_response({"ok": False, "error": "forbidden"}, status=403)
 
         try:
             payload = await request.json()
         except Exception:  # noqa: BLE001
-            return web.json_response(
-                {"ok": False, "error": "invalid_json"}, status=400
-            )
+            return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
 
         if not isinstance(payload, dict):
             return web.json_response(
@@ -265,9 +374,7 @@ class ZaloBotCoordinator:
                         err,
                     )
                     break
-                _LOGGER.debug(
-                    "Zalo Bot polling API error for %s: %s", self.bot_id, err
-                )
+                _LOGGER.debug("Zalo Bot polling API error for %s: %s", self.bot_id, err)
                 await asyncio.sleep(5)
             except ZaloBotError as err:
                 _LOGGER.debug(
@@ -308,13 +415,17 @@ class ZaloBotCoordinator:
         }
         self.hass.bus.async_fire(EVENT_ZALO_BOT_MESSAGE, event_payload)
 
-        if parsed["command"] and any(
-            bool(_entry_opt(entry, CONF_ENABLE_CAMERA_COMMANDS, False))
+        cam_entries = [
+            entry
             for entry in matching_entries
-        ):
-            await self._handle_camera_command(parsed)
+            if bool(_entry_opt(entry, CONF_ENABLE_CAMERA_COMMANDS, False))
+        ]
+        if parsed["command"] and cam_entries:
+            await self._handle_camera_command(parsed, cam_entries[0])
 
-    async def _handle_camera_command(self, parsed: dict[str, Any]) -> None:
+    async def _handle_camera_command(
+        self, parsed: dict[str, Any], entry: ConfigEntry
+    ) -> None:
         """Respond to built-in Home Assistant camera commands inside Zalo Groups."""
         chat_id = parsed["chat_id"]
         command = parsed["command"]
@@ -325,18 +436,22 @@ class ZaloBotCoordinator:
                 chat_id,
                 f"Chat ID: {chat_id}\nLoại: {parsed['chat_type'] or 'UNKNOWN'}",
             )
+            await self.async_record_sent("message")
             return
 
         if command == "/help":
             await self.client.send_message(
                 chat_id,
-                "Lệnh Camera Home Assistant:\n"
+                "Lệnh Camera Home Assistant (v2.1):\n"
                 "/cams - Liệt kê camera đang có\n"
                 "/snap [entity_id] - Chụp ảnh camera (hoặc camera đầu tiên)\n"
                 "/cam [entity_id] - Giống /snap\n"
+                "/all - Ghép ảnh lưới tất cả camera\n"
+                "/hoi <camera> <câu hỏi> - Hỏi AI Vision (cần cấu hình API Key)\n"
                 "/id - Xem Chat ID nhóm\n"
                 "/help - Xem hướng dẫn",
             )
+            await self.async_record_sent("message")
             return
 
         cameras = self.hass.states.async_all("camera")
@@ -345,12 +460,94 @@ class ZaloBotCoordinator:
                 await self.client.send_message(
                     chat_id, "Không tìm thấy camera.* nào trong Home Assistant."
                 )
+                await self.async_record_sent("message")
                 return
             lines = ["Danh sách Camera Home Assistant:"]
             for state in cameras:
                 friendly = state.attributes.get("friendly_name", state.entity_id)
                 lines.append(f"- {state.entity_id} ({friendly}) [{state.state}]")
             await self.client.send_message(chat_id, "\n".join(lines))
+            await self.async_record_sent("message")
+            return
+
+        if command == "/all":
+            if not cameras:
+                await self.client.send_message(
+                    chat_id, "Không tìm thấy camera.* nào trong Home Assistant."
+                )
+                await self.async_record_sent("message")
+                return
+            await self.client.try_send_chat_action(chat_id, "typing")
+            tiles: list[tuple[str, bytes | None]] = []
+            for state in cameras:
+                label = str(state.attributes.get("friendly_name", state.entity_id))
+                try:
+                    img = await async_get_image(self.hass, state.entity_id, timeout=15)
+                    tiles.append((label, img.content))
+                except Exception:  # noqa: BLE001
+                    tiles.append((label, None))
+            ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+            try:
+                collage = await asyncio.to_thread(
+                    compose_collage, tiles, timestamp_text=ts
+                )
+                await self.client.send_photo(
+                    chat_id,
+                    photo_bytes=collage,
+                    filename="ha_cameras_collage.jpg",
+                    caption=f"📸 Tổng quan {len(tiles)} camera Home Assistant\nThời gian: {ts}",
+                )
+                await self.async_record_sent("photo")
+            except Exception as err:  # noqa: BLE001
+                await self.client.send_message(
+                    chat_id, f"Không thể ghép ảnh lưới camera: {err}"
+                )
+                await self.async_record_sent("message")
+            return
+
+        if command in ("/hoi", "/ask"):
+            analyzer = self.build_vision_analyzer(entry)
+            if analyzer is None:
+                await self.client.send_message(
+                    chat_id,
+                    "Chưa cấu hình AI Vision API Key trong tùy chọn tích hợp Zalo Bot.",
+                )
+                await self.async_record_sent("message")
+                return
+            if not cameras or not args:
+                await self.client.send_message(
+                    chat_id, "Cú pháp: /hoi <camera> <câu hỏi>"
+                )
+                await self.async_record_sent("message")
+                return
+            parts = args.split(None, 1)
+            target_id = self._resolve_camera_entity_id(cameras, parts[0])
+            if target_id and len(parts) > 1:
+                question = parts[1].strip()
+            else:
+                target_id = str(cameras[0].entity_id)
+                question = args
+            await self.client.try_send_chat_action(chat_id, "typing")
+            try:
+                image = await async_get_image(self.hass, target_id, timeout=15)
+                mime, filename = detect_image_mime(
+                    image.content, f"{target_id.replace('.', '_')}.jpg"
+                )
+                answer = await analyzer.ask_image(
+                    image.content, mime, question, camera_name=target_id
+                )
+                await self.client.send_photo(
+                    chat_id,
+                    photo_bytes=image.content,
+                    filename=filename,
+                    caption=f"🤖 [{target_id}] {question}\n{answer}",
+                )
+                await self.async_record_sent("photo")
+            except (VisionError, Exception) as err:  # noqa: BLE001
+                await self.client.send_message(
+                    chat_id, f"Lỗi /hoi camera {target_id}: {err}"
+                )
+                await self.async_record_sent("message")
             return
 
         if command in ("/snap", "/cam"):
@@ -358,6 +555,7 @@ class ZaloBotCoordinator:
                 await self.client.send_message(
                     chat_id, "Không tìm thấy camera.* nào trong Home Assistant."
                 )
+                await self.async_record_sent("message")
                 return
 
             target_id = self._resolve_camera_entity_id(cameras, args)
@@ -366,6 +564,7 @@ class ZaloBotCoordinator:
                     chat_id,
                     f"Không tìm thấy camera '{args}'. Dùng /cams để xem danh sách.",
                 )
+                await self.async_record_sent("message")
                 return
 
             await self.client.try_send_chat_action(chat_id, "typing")
@@ -378,11 +577,13 @@ class ZaloBotCoordinator:
                     filename=filename,
                     caption=f"Snapshot: {target_id}",
                 )
+                await self.async_record_sent("photo")
             except Exception as err:  # noqa: BLE001
                 _LOGGER.warning("Failed to capture HA camera %s: %s", target_id, err)
                 await self.client.send_message(
                     chat_id, f"Lỗi chụp camera {target_id}: {err}"
                 )
+                await self.async_record_sent("message")
 
     @staticmethod
     def _resolve_camera_entity_id(cameras: list[Any], query: str) -> str | None:

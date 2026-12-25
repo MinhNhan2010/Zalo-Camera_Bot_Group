@@ -36,10 +36,12 @@ def create_web_app(bot_app: ZaloCameraBotApp) -> web.Application:
         return web.json_response(
             {
                 "ok": True,
+                "version": "2.1.0",
                 "bot_id": bot_app.bot_id,
                 "bot_name": bot_app.bot_name,
                 "mode": bot_app.config.bot.mode,
                 "cameras": [a.config.id for a in bot_app.cameras.list_cameras()],
+                "health": bot_app.monitor.summary() if bot_app.monitor else {},
                 "stats": bot_app.gate.snapshot_stats(),
             }
         )
@@ -109,6 +111,7 @@ def create_web_app(bot_app: ZaloCameraBotApp) -> web.Application:
         include_clip = _to_bool(data.get("include_clip"), default=False)
         clip_seconds = _to_opt_int(data.get("clip_seconds"))
         cooldown_override = _to_opt_int(data.get("cooldown"))
+        boxes = data.get("boxes") if isinstance(data.get("boxes"), list) else None
 
         result = await bot_app.send_motion_alert(
             camera_id=camera_id,
@@ -119,6 +122,7 @@ def create_web_app(bot_app: ZaloCameraBotApp) -> web.Application:
             image_bytes=image_bytes,
             image_filename=image_filename,
             event_id=str(data["event_id"]) if data.get("event_id") else None,
+            boxes=boxes,
             include_snapshot=include_snapshot,
             include_clip=include_clip,
             clip_seconds=clip_seconds,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 import sys
 import types
@@ -32,6 +31,8 @@ if "homeassistant" not in sys.modules:
     ha_exc = types.ModuleType("homeassistant.exceptions")
     ha_components = types.ModuleType("homeassistant.components")
     ha_notify = types.ModuleType("homeassistant.components.notify")
+    ha_switch = types.ModuleType("homeassistant.components.switch")
+    ha_sensor = types.ModuleType("homeassistant.components.sensor")
     ha_camera = types.ModuleType("homeassistant.components.camera")
     ha_webhook = types.ModuleType("homeassistant.components.webhook")
     ha_helpers = types.ModuleType("homeassistant.helpers")
@@ -39,6 +40,7 @@ if "homeassistant" not in sys.modules:
     ha_cv = types.ModuleType("homeassistant.helpers.config_validation")
     ha_ep = types.ModuleType("homeassistant.helpers.entity_platform")
     ha_sel = types.ModuleType("homeassistant.helpers.selector")
+    ha_storage = types.ModuleType("homeassistant.helpers.storage")
 
     class _Dummy:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -56,6 +58,12 @@ if "homeassistant" not in sys.modules:
 
     class _Platform:
         NOTIFY = "notify"
+        SWITCH = "switch"
+        SENSOR = "sensor"
+
+    class _SensorStateClass:
+        TOTAL_INCREASING = "total_increasing"
+        MEASUREMENT = "measurement"
 
     class _HomeAssistantError(Exception):
         pass
@@ -76,6 +84,19 @@ if "homeassistant" not in sys.modules:
         hass: Any, entity_id: str, timeout: int = 10
     ) -> _FakeImage:
         return _FakeImage(b"\xff\xd8\xff\xe0" + f"{entity_id}".encode("utf-8"))
+
+    class _FakeStore:
+        def __init__(self, hass: Any, version: int, key: str) -> None:
+            self.hass = hass
+            self.version = version
+            self.key = key
+            self._data: Any = None
+
+        async def async_load(self) -> Any:
+            return self._data
+
+        async def async_save(self, data: Any) -> None:
+            self._data = dict(data) if isinstance(data, dict) else data
 
     _webhook_registry: dict[str, Any] = {}
 
@@ -100,6 +121,9 @@ if "homeassistant" not in sys.modules:
     ha_exc.HomeAssistantError = _HomeAssistantError
     ha_exc.ServiceValidationError = _ServiceValidationError
     ha_notify.NotifyEntity = _Dummy
+    ha_switch.SwitchEntity = _Dummy
+    ha_sensor.SensorEntity = _Dummy
+    ha_sensor.SensorStateClass = _SensorStateClass
     ha_camera.async_get_image = _default_async_get_image
     ha_camera.Image = _FakeImage
     ha_webhook.async_register = _wh_register
@@ -118,10 +142,13 @@ if "homeassistant" not in sys.modules:
     ha_sel.TextSelector = _Dummy
     ha_sel.TextSelectorConfig = _Dummy
     ha_sel.TextSelectorType = types.SimpleNamespace(PASSWORD="password")
+    ha_storage.Store = _FakeStore
 
     ha_components.webhook = ha_webhook
     ha_components.camera = ha_camera
     ha_components.notify = ha_notify
+    ha_components.switch = ha_switch
+    ha_components.sensor = ha_sensor
 
     modules = {
         "homeassistant": ha,
@@ -132,6 +159,8 @@ if "homeassistant" not in sys.modules:
         "homeassistant.exceptions": ha_exc,
         "homeassistant.components": ha_components,
         "homeassistant.components.notify": ha_notify,
+        "homeassistant.components.switch": ha_switch,
+        "homeassistant.components.sensor": ha_sensor,
         "homeassistant.components.camera": ha_camera,
         "homeassistant.components.webhook": ha_webhook,
         "homeassistant.helpers": ha_helpers,
@@ -139,5 +168,6 @@ if "homeassistant" not in sys.modules:
         "homeassistant.helpers.config_validation": ha_cv,
         "homeassistant.helpers.entity_platform": ha_ep,
         "homeassistant.helpers.selector": ha_sel,
+        "homeassistant.helpers.storage": ha_storage,
     }
     sys.modules.update(modules)

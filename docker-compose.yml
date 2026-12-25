@@ -10,5 +10,6 @@ services:
     volumes:
       - ./config.yaml:/app/config.yaml:ro
       - ./snapshots:/app/snapshots:ro
+      - ./data:/app/data
     # Dùng network_mode: host nếu camera nằm cùng VLAN LAN và bạn cần kết nối trực tiếp RTSP/HTTP
     # network_mode: host

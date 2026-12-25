@@ -41,8 +41,13 @@ from .const import (
     CONF_MODE,
     CONF_NAME,
     CONF_PARSE_MODE,
+    CONF_VISION_API_KEY,
+    CONF_VISION_BASE_URL,
+    CONF_VISION_MODEL,
     CONF_WEBHOOK_SECRET,
     CONF_WEBHOOK_URL,
+    DEFAULT_VISION_BASE_URL,
+    DEFAULT_VISION_MODEL,
     DOMAIN,
     MODE_POLLING,
     MODE_WEBHOOK,
@@ -192,7 +197,7 @@ class ZaloBotOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Manage integration options including webhook mode and camera commands."""
+        """Manage integration options including webhook mode, camera commands, and AI Vision."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -214,6 +219,19 @@ class ZaloBotOptionsFlow(config_entries.OptionsFlow):
                 cleaned = dict(user_input)
                 cleaned[CONF_WEBHOOK_URL] = webhook_url
                 cleaned[CONF_WEBHOOK_SECRET] = webhook_secret
+                cleaned[CONF_VISION_API_KEY] = str(
+                    user_input.get(CONF_VISION_API_KEY, "")
+                ).strip()
+                cleaned[CONF_VISION_BASE_URL] = (
+                    str(
+                        user_input.get(CONF_VISION_BASE_URL, DEFAULT_VISION_BASE_URL)
+                    ).strip()
+                    or DEFAULT_VISION_BASE_URL
+                )
+                cleaned[CONF_VISION_MODEL] = (
+                    str(user_input.get(CONF_VISION_MODEL, DEFAULT_VISION_MODEL)).strip()
+                    or DEFAULT_VISION_MODEL
+                )
                 return self.async_create_entry(title="", data=cleaned)
 
         current_chat_id = self._config_entry.options.get(
@@ -246,6 +264,18 @@ class ZaloBotOptionsFlow(config_entries.OptionsFlow):
         current_cooldown = self._config_entry.options.get(
             CONF_COOLDOWN_SECONDS,
             self._config_entry.data.get(CONF_COOLDOWN_SECONDS, 0),
+        )
+        current_vision_key = self._config_entry.options.get(
+            CONF_VISION_API_KEY,
+            self._config_entry.data.get(CONF_VISION_API_KEY, ""),
+        )
+        current_vision_url = self._config_entry.options.get(
+            CONF_VISION_BASE_URL,
+            self._config_entry.data.get(CONF_VISION_BASE_URL, DEFAULT_VISION_BASE_URL),
+        )
+        current_vision_model = self._config_entry.options.get(
+            CONF_VISION_MODEL,
+            self._config_entry.data.get(CONF_VISION_MODEL, DEFAULT_VISION_MODEL),
         )
 
         schema = vol.Schema(
@@ -280,6 +310,15 @@ class ZaloBotOptionsFlow(config_entries.OptionsFlow):
                         min=0, max=3600, step=1, mode=NumberSelectorMode.BOX
                     )
                 ),
+                vol.Optional(
+                    CONF_VISION_API_KEY, default=current_vision_key
+                ): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                vol.Optional(
+                    CONF_VISION_BASE_URL, default=current_vision_url
+                ): str,
+                vol.Optional(
+                    CONF_VISION_MODEL, default=current_vision_model
+                ): str,
             }
         )
         return self.async_show_form(

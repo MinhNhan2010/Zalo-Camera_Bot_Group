@@ -191,6 +191,77 @@ send_camera_snapshot:
       selector:
         text:
 
+send_camera_collage:
+  name: Send camera collage
+  description: Capture multiple Home Assistant cameras and combine them into one grid collage JPEG to save Zalo Bot quota.
+  fields:
+    entity_ids:
+      name: Camera entities
+      description: List of Home Assistant camera entity IDs.
+      required: true
+      selector:
+        entity:
+          domain: camera
+          multiple: true
+    caption:
+      name: Caption
+      description: Optional caption accompanying the collage image.
+      required: false
+      selector:
+        text:
+          multiline: true
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    send_chat_action:
+      name: Send typing indicator
+      description: Send best-effort typing indicator before grabbing snapshots.
+      required: false
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
+ask_camera:
+  name: Ask AI about camera
+  description: Capture a live camera snapshot, analyze it with AI Vision (Gemini/OpenAI/Ollama), and send the image + Vietnamese answer to Zalo.
+  fields:
+    entity_id:
+      name: Camera entity
+      description: Home Assistant camera entity ID.
+      required: true
+      selector:
+        entity:
+          domain: camera
+    question:
+      name: Question
+      description: Question in Vietnamese or English about what is visible in the frame.
+      required: true
+      example: "Có ai đang đứng trước cổng không?"
+      selector:
+        text:
+          multiline: true
+    chat_id:
+      name: Chat ID
+      description: Override the default configured group/user chat_id.
+      required: false
+      selector:
+        text:
+    config_entry_id:
+      name: Config Entry ID
+      description: Optional config entry ID if multiple Zalo Bots are configured.
+      required: false
+      selector:
+        text:
+
 send_chat_action:
   name: Send chat action
   description: Show a chat action indicator (e.g. typing) in the target Zalo chat or group.

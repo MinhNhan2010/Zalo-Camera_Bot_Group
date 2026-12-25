@@ -1,0 +1,68 @@
+blueprint:
+  name: "Zalo Camera Motion Alert"
+  description: "Gửi ảnh chụp từ camera Home Assistant vào nhóm Zalo khi cảm biến phát hiện chuyển động, hỗ trợ chống spam (cooldown) và giới hạn khung giờ hoạt động."
+  domain: automation
+  input:
+    motion_sensor:
+      name: "Cảm biến chuyển động"
+      description: "Chọn binary_sensor phát hiện chuyển động hoặc người."
+      selector:
+        entity:
+          domain: binary_sensor
+    camera_entity:
+      name: "Camera"
+      description: "Chọn thực thể camera.* cần chụp ảnh."
+      selector:
+        entity:
+          domain: camera
+    alert_caption:
+      name: "Chú thích cảnh báo"
+      default: "🚨 Phát hiện chuyển động!"
+      selector:
+        text:
+    cooldown_seconds:
+      name: "Thời gian chờ chống spam (giây)"
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: "s"
+    after_time:
+      name: "Giờ bắt đầu cảnh báo"
+      default: "00:00:00"
+      selector:
+        time:
+    before_time:
+      name: "Giờ kết thúc cảnh báo"
+      default: "23:59:59"
+      selector:
+        time:
+    chat_id:
+      name: "Chat ID nhóm (tùy chọn)"
+      description: "Để trống để dùng Chat ID mặc định của Zalo Bot."
+      default: ""
+      selector:
+        text:
+
+mode: single
+max_exceeded: silent
+
+trigger:
+  - platform: state
+    entity_id: !input motion_sensor
+    to: "on"
+
+condition:
+  - condition: time
+    after: !input after_time
+    before: !input before_time
+
+action:
+  - action: zalo_bot.send_camera_snapshot
+    data:
+      entity_id: !input camera_entity
+      caption: !input alert_caption
+      cooldown_seconds: !input cooldown_seconds
+      send_chat_action: true
+      chat_id: !input chat_id

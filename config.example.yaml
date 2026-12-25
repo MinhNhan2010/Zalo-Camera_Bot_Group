@@ -1,4 +1,4 @@
-# Cấu hình Zalo Camera Bot Group (copy sang config.yaml để sử dụng)
+# Cấu hình Zalo Camera Bot Group v2.1 (copy sang config.yaml để sử dụng)
 
 bot:
   token: "${ZALO_BOT_TOKEN}"
@@ -8,7 +8,6 @@ bot:
   webhook_public_url: "${ZALO_WEBHOOK_URL:-}"
   webhook_secret: "${ZALO_WEBHOOK_SECRET:-}"
   webhook_path: "/zalo/webhook"
-  # Bật true nếu muốn tự động gọi deleteWebhook khi chuyển từ webhook về polling
   clear_webhook_on_polling: false
 
 security:
@@ -25,6 +24,45 @@ cooldown:
   per_camera:
     cong_truoc: 45
     san_sau: 90
+
+# v2.1: Ghép ảnh lưới đa camera (/all), đóng dấu tên/giờ và nén ảnh tối ưu 4G
+collage:
+  enabled: true
+  tile_width: 640
+  tile_height: 360
+  stamp_overlay: true
+  max_dimension: 1920
+  jpeg_quality: 85
+
+# v2.1: Lưu bền vững bộ đếm tin nhắn theo tháng và bảo vệ hạn mức (Quota Guard)
+quota:
+  state_file: "${STATE_FILE:-/app/data/state.json}"
+  monthly_limit: ${MONTHLY_QUOTA_LIMIT:-0}  # 0 = không giới hạn
+  warn_threshold_pct: 80                    # Cảnh báo 1 lần khi chạm 80%
+  economy_threshold_pct: 85                 # Tự động chặn cảnh báo thường & x2 cooldown
+
+# v2.1: Lịch trình an ninh tự động (hỗ trợ cả khung giờ qua đêm như 22:00 -> 06:00)
+schedule:
+  enabled: false
+  active_start: "22:00"
+  active_end: "06:00"
+  timezone: "Asia/Ho_Chi_Minh"
+
+# v2.1: Giám sát camera mất kết nối / hoạt động trở lại
+health_monitor:
+  enabled: false
+  interval_seconds: 180
+  failure_threshold: 2
+
+# v2.1: Tích hợp AI Vision (Gemini 3.6 Flash, OpenAI hoặc Ollama nội bộ)
+vision:
+  enabled: false
+  api_key: "${GEMINI_API_KEY:-}"
+  base_url: "${VISION_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}"
+  model: "${VISION_MODEL:-gemini-3.6-flash}"
+  describe_alerts: false      # Mô tả tiếng Việt ngắn gọn vào caption cảnh báo
+  filter_false_alarms: false  # Lọc cảnh trống, cây rung, mưa, bóng đèn xe
+  timeout: 20
 
 server:
   host: "0.0.0.0"

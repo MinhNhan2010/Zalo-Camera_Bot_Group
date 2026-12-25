@@ -15,6 +15,7 @@ from .bot_app import ZaloCameraBotApp
 from .cameras import CameraRegistry
 from .config import load_config
 from .server import create_web_app
+from .vision import VisionAnalyzer
 from .zalo_api import (
     ZaloBotApiClient,
     ZaloBotError,
@@ -63,7 +64,8 @@ async def _run_service(config_path: str | None) -> int:
             session, config.bot.token, base_url=config.bot.api_base_url
         )
         registry = CameraRegistry.from_configs(session, config.cameras)
-        bot_app = ZaloCameraBotApp(config, client, registry)
+        vision = VisionAnalyzer(session, config.vision) if config.vision.enabled else None
+        bot_app = ZaloCameraBotApp(config, client, registry, vision=vision)
         web_app = create_web_app(bot_app)
 
         runner = aiohttp.web.AppRunner(web_app)

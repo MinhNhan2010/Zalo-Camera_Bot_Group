@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -17,13 +19,16 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import (
     ZaloBotApiClient,
     ZaloBotError,
+    detect_image_mime,
     extract_bot_id,
     extract_chat_id_from_update,
 )
+from .collage import compose_collage
 from .const import (
     ATTR_ACTION,
     ATTR_ALERT_LEVEL,
     ATTR_CAMERA_ENTITY_ID,
+    ATTR_CAMERA_ENTITY_IDS,
     ATTR_CAPTION,
     ATTR_CHAT_ID,
     ATTR_CONFIG_ENTRY_ID,
@@ -35,6 +40,7 @@ from .const import (
     ATTR_OFFSET,
     ATTR_PARSE_MODE,
     ATTR_PHOTO,
+    ATTR_QUESTION,
     ATTR_SECRET_TOKEN,
     ATTR_SEND_CHAT_ACTION,
     ATTR_TIMEOUT,
@@ -48,8 +54,10 @@ from .const import (
     DATA_ENTRIES,
     DOMAIN,
     PARSE_MODE_NONE,
+    SERVICE_ASK_CAMERA,
     SERVICE_DELETE_WEBHOOK,
     SERVICE_GET_UPDATES,
+    SERVICE_SEND_CAMERA_COLLAGE,
     SERVICE_SEND_CAMERA_SNAPSHOT,
     SERVICE_SEND_CHAT_ACTION,
     SERVICE_SEND_FILE,
@@ -62,9 +70,10 @@ from .const import (
 from .cooldown import build_alert_message
 from .coordinator import ZaloBotCoordinator
 from .notify import format_notification_text
+from .vision import VisionError
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS: list[Platform] = [Platform.NOTIFY]
+PLATFORMS: list[Platform] = [Platform.NOTIFY, Platform.SWITCH, Platform.SENSOR]
 
 SEND_MESSAGE_SCHEMA = vol.Schema(
     {
@@ -107,6 +116,25 @@ SEND_CAMERA_SNAPSHOT_SCHEMA = vol.Schema(
             vol.Coerce(int), vol.Range(min=0, max=3600)
         ),
         vol.Optional(ATTR_SEND_CHAT_ACTION, default=True): bool,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+SEND_CAMERA_COLLAGE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CAMERA_ENTITY_IDS): list,
+        vol.Optional(ATTR_CAPTION): cv.string,
+        vol.Optional(ATTR_CHAT_ID): cv.string,
+        vol.Optional(ATTR_SEND_CHAT_ACTION, default=True): bool,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+ASK_CAMERA_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CAMERA_ENTITY_ID): cv.string,
+        vol.Required(ATTR_QUESTION): cv.string,
+        vol.Optional(ATTR_CHAT_ID): cv.string,
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
@@ -186,6 +214,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
         entry: ConfigEntry = runtime["entry"]
         client: ZaloBotApiClient = runtime["client"]
+        coordinator: ZaloBotCoordinator = runtime["coordinator"]
 
         chat_id = call.data.get(ATTR_CHAT_ID) or entry.options.get(
             CONF_CHAT_ID, entry.data[CONF_CHAT_ID]
@@ -222,6 +251,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 parse_mode=parse_mode,
                 text_styles=text_styles,
             )
+            await coordinator.async_record_sent("message")
         except ZaloBotError as err:
             raise HomeAssistantError(
                 f"Failed to send Zalo Bot message: {err}"
@@ -231,6 +261,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
         entry: ConfigEntry = runtime["entry"]
         client: ZaloBotApiClient = runtime["client"]
+        coordinator: ZaloBotCoordinator = runtime["coordinator"]
         photo = call.data[ATTR_PHOTO]
 
         _assert_allowed_local_path(hass, photo)
@@ -245,6 +276,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 caption=call.data.get(ATTR_CAPTION),
                 force_upload=bool(call.data.get(ATTR_FORCE_UPLOAD, False)),
             )
+            await coordinator.async_record_sent("photo")
         except ZaloBotError as err:
             raise HomeAssistantError(
                 f"Failed to send Zalo Bot photo: {err}"
@@ -254,6 +286,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
         entry: ConfigEntry = runtime["entry"]
         client: ZaloBotApiClient = runtime["client"]
+        coordinator: ZaloBotCoordinator = runtime["coordinator"]
         file_source = call.data[ATTR_FILE]
 
         _assert_allowed_local_path(hass, file_source)
@@ -269,6 +302,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 caption=call.data.get(ATTR_CAPTION),
                 force_upload=bool(call.data.get(ATTR_FORCE_UPLOAD, False)),
             )
+            await coordinator.async_record_sent("file")
         except ZaloBotError as err:
             raise HomeAssistantError(
                 f"Failed to send Zalo Bot file: {err}"
@@ -279,6 +313,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
         entry: ConfigEntry = runtime["entry"]
         client: ZaloBotApiClient = runtime["client"]
         coordinator: ZaloBotCoordinator = runtime["coordinator"]
+
+        if not runtime.get("alerts_enabled", True):
+            return {"sent": False, "suppressed": True, "reason": "alerts_disabled"}
 
         entity_id = call.data[ATTR_CAMERA_ENTITY_ID]
         chat_id = call.data.get(ATTR_CHAT_ID) or entry.options.get(
@@ -309,6 +346,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             return {
                 "sent": False,
                 "suppressed": True,
+                "reason": "cooldown",
                 "remaining_seconds": round(remaining, 1),
             }
 
@@ -323,12 +361,102 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 filename=f"{entity_id.replace('.', '_')}.jpg",
                 caption=call.data.get(ATTR_CAPTION),
             )
+            await coordinator.async_record_sent("photo")
         except Exception as err:  # noqa: BLE001
             raise HomeAssistantError(
                 f"Failed to send camera snapshot from {entity_id}: {err}"
             ) from err
 
         return {"sent": True, "suppressed": False, "result": result}
+
+    async def handle_send_camera_collage(call: ServiceCall) -> ServiceResponse:
+        runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+        entry: ConfigEntry = runtime["entry"]
+        client: ZaloBotApiClient = runtime["client"]
+        coordinator: ZaloBotCoordinator = runtime["coordinator"]
+
+        if not runtime.get("alerts_enabled", True):
+            return {"sent": False, "suppressed": True, "reason": "alerts_disabled"}
+
+        raw_ids = call.data[ATTR_CAMERA_ENTITY_IDS]
+        entity_ids = [str(eid).strip() for eid in raw_ids if str(eid).strip()]
+        if not entity_ids:
+            raise ServiceValidationError("entity_ids must contain at least one camera.")
+
+        chat_id = call.data.get(ATTR_CHAT_ID) or entry.options.get(
+            CONF_CHAT_ID, entry.data[CONF_CHAT_ID]
+        )
+        if call.data.get(ATTR_SEND_CHAT_ACTION, True):
+            await client.try_send_chat_action(chat_id, "typing")
+
+        tiles: list[tuple[str, bytes | None]] = []
+        for eid in entity_ids:
+            try:
+                image = await async_get_image(hass, eid, timeout=15)
+                tiles.append((eid, image.content))
+            except Exception:  # noqa: BLE001
+                tiles.append((eid, None))
+
+        ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+        try:
+            collage_bytes = await asyncio.to_thread(
+                compose_collage, tiles, timestamp_text=ts
+            )
+            caption = call.data.get(ATTR_CAPTION) or f"📸 Tổng quan {len(tiles)} camera\nThời gian: {ts}"
+            result = await client.send_photo(
+                chat_id=chat_id,
+                photo_bytes=collage_bytes,
+                filename="camera_collage.jpg",
+                caption=caption,
+            )
+            await coordinator.async_record_sent("photo")
+        except Exception as err:  # noqa: BLE001
+            raise HomeAssistantError(
+                f"Failed to send camera collage: {err}"
+            ) from err
+
+        return {"sent": True, "result": result}
+
+    async def handle_ask_camera(call: ServiceCall) -> ServiceResponse:
+        runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+        entry: ConfigEntry = runtime["entry"]
+        client: ZaloBotApiClient = runtime["client"]
+        coordinator: ZaloBotCoordinator = runtime["coordinator"]
+
+        analyzer = coordinator.build_vision_analyzer(entry)
+        if analyzer is None:
+            raise ServiceValidationError(
+                "AI Vision API Key is not configured in Zalo Bot integration options."
+            )
+
+        entity_id = call.data[ATTR_CAMERA_ENTITY_ID]
+        question = call.data[ATTR_QUESTION]
+        chat_id = call.data.get(ATTR_CHAT_ID) or entry.options.get(
+            CONF_CHAT_ID, entry.data[CONF_CHAT_ID]
+        )
+
+        await client.try_send_chat_action(chat_id, "typing")
+        try:
+            image = await async_get_image(hass, entity_id, timeout=15)
+            mime, filename = detect_image_mime(
+                image.content, f"{entity_id.replace('.', '_')}.jpg"
+            )
+            answer = await analyzer.ask_image(
+                image.content, mime, question, camera_name=entity_id
+            )
+            result = await client.send_photo(
+                chat_id=chat_id,
+                photo_bytes=image.content,
+                filename=filename,
+                caption=f"🤖 [{entity_id}] {question}\n{answer}",
+            )
+            await coordinator.async_record_sent("photo")
+        except (VisionError, Exception) as err:  # noqa: BLE001
+            raise HomeAssistantError(
+                f"Failed to ask AI about camera {entity_id}: {err}"
+            ) from err
+
+        return {"sent": True, "answer": answer, "result": result}
 
     async def handle_send_chat_action(call: ServiceCall) -> None:
         runtime = _resolve_runtime(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
@@ -399,6 +527,18 @@ def _async_register_services(hass: HomeAssistant) -> None:
             SEND_CAMERA_SNAPSHOT_SCHEMA,
             SupportsResponse.OPTIONAL,
         ),
+        (
+            SERVICE_SEND_CAMERA_COLLAGE,
+            handle_send_camera_collage,
+            SEND_CAMERA_COLLAGE_SCHEMA,
+            SupportsResponse.OPTIONAL,
+        ),
+        (
+            SERVICE_ASK_CAMERA,
+            handle_ask_camera,
+            ASK_CAMERA_SCHEMA,
+            SupportsResponse.OPTIONAL,
+        ),
         (SERVICE_SEND_CHAT_ACTION, handle_send_chat_action, SEND_CHAT_ACTION_SCHEMA, None),
         (
             SERVICE_GET_UPDATES,
@@ -448,6 +588,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "entry": entry,
         "client": coordinator.client,
         "coordinator": coordinator,
+        "alerts_enabled": True,
     }
 
     _async_register_services(hass)
@@ -482,6 +623,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             SERVICE_SEND_PHOTO,
             SERVICE_SEND_FILE,
             SERVICE_SEND_CAMERA_SNAPSHOT,
+            SERVICE_SEND_CAMERA_COLLAGE,
+            SERVICE_ASK_CAMERA,
             SERVICE_SEND_CHAT_ACTION,
             SERVICE_GET_UPDATES,
             SERVICE_SET_WEBHOOK,

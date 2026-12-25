@@ -78,6 +78,8 @@ class ZaloBotNotifyEntity(NotifyEntity):
                 text=text,
                 parse_mode=parse_mode or None,
             )
+            if (coordinator := self._runtime.get("coordinator")) is not None:
+                await coordinator.async_record_sent("message")
         except ZaloBotError as err:
             raise HomeAssistantError(
                 f"Failed to send Zalo Bot message: {err}"

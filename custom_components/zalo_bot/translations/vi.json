@@ -35,8 +35,11 @@
           "enable_polling": "Lắng nghe tin nhắn đến (chế độ Polling)",
           "webhook_url": "Webhook URL HTTPS công khai (tùy chọn, chế độ Webhook)",
           "webhook_secret": "Webhook Secret Token (8-256 ký tự, chế độ Webhook)",
-          "enable_camera_commands": "Bật lệnh camera tích hợp (/cams, /snap) trong nhóm",
-          "cooldown_seconds": "Thời gian chờ chống spam mặc định (giây)"
+          "enable_camera_commands": "Bật lệnh camera tích hợp (/cams, /snap, /all, /hoi) trong nhóm",
+          "cooldown_seconds": "Thời gian chờ chống spam mặc định (giây)",
+          "vision_api_key": "AI Vision API Key (tùy chọn, Gemini/OpenAI)",
+          "vision_base_url": "AI Vision Base URL (chuẩn OpenAI-compatible)",
+          "vision_model": "Mô hình AI Vision (mặc định: gemini-3.6-flash)"
         }
       }
     },

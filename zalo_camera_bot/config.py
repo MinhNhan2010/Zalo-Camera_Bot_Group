@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from .vision import VisionConfig
 from .zalo_api import (
     API_BASE_URL,
     SECRET_TOKEN_MAX_LEN,
@@ -72,6 +73,47 @@ class CooldownConfig:
 
 
 @dataclass(slots=True)
+class CollageConfig:
+    """Multi-camera grid collage and snapshot compression settings."""
+
+    enabled: bool = True
+    tile_width: int = 640
+    tile_height: int = 360
+    stamp_overlay: bool = True
+    max_dimension: int = 1920
+    jpeg_quality: int = 85
+
+
+@dataclass(slots=True)
+class QuotaConfig:
+    """Persistent monthly quota guard settings."""
+
+    state_file: str = ""
+    monthly_limit: int = 0
+    warn_threshold_pct: int = 80
+    economy_threshold_pct: int = 85
+
+
+@dataclass(slots=True)
+class ScheduleConfig:
+    """Automatic arm/disarm active window configuration."""
+
+    enabled: bool = False
+    active_start: str = "22:00"
+    active_end: str = "06:00"
+    timezone: str = "Asia/Ho_Chi_Minh"
+
+
+@dataclass(slots=True)
+class HealthMonitorConfig:
+    """Background camera online/offline probe settings."""
+
+    enabled: bool = False
+    interval_seconds: int = 180
+    failure_threshold: int = 2
+
+
+@dataclass(slots=True)
 class ServerConfig:
     """Inbound aiohttp HTTP server configuration."""
 
@@ -108,6 +150,11 @@ class AppConfig:
     bot: BotConfig
     security: SecurityConfig = field(default_factory=SecurityConfig)
     cooldown: CooldownConfig = field(default_factory=CooldownConfig)
+    collage: CollageConfig = field(default_factory=CollageConfig)
+    quota: QuotaConfig = field(default_factory=QuotaConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+    health_monitor: HealthMonitorConfig = field(default_factory=HealthMonitorConfig)
+    vision: VisionConfig = field(default_factory=VisionConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
     cameras: list[CameraConfig] = field(default_factory=list)
 
@@ -223,6 +270,67 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         },
     )
 
+    col_raw = data.get("collage") or {}
+    col_cfg = CollageConfig(
+        enabled=bool(col_raw.get("enabled", True)),
+        tile_width=int(col_raw.get("tile_width", 640)),
+        tile_height=int(col_raw.get("tile_height", 360)),
+        stamp_overlay=bool(col_raw.get("stamp_overlay", True)),
+        max_dimension=int(col_raw.get("max_dimension", 1920)),
+        jpeg_quality=int(col_raw.get("jpeg_quality", 85)),
+    )
+
+    q_raw = data.get("quota") or {}
+    q_cfg = QuotaConfig(
+        state_file=str(
+            q_raw.get("state_file") or os.environ.get("STATE_FILE") or ""
+        ).strip(),
+        monthly_limit=int(
+            q_raw.get("monthly_limit", os.environ.get("MONTHLY_QUOTA_LIMIT", 0))
+        ),
+        warn_threshold_pct=int(q_raw.get("warn_threshold_pct", 80)),
+        economy_threshold_pct=int(q_raw.get("economy_threshold_pct", 85)),
+    )
+
+    sch_raw = data.get("schedule") or {}
+    sch_cfg = ScheduleConfig(
+        enabled=bool(sch_raw.get("enabled", False)),
+        active_start=str(sch_raw.get("active_start") or "22:00").strip(),
+        active_end=str(sch_raw.get("active_end") or "06:00").strip(),
+        timezone=str(sch_raw.get("timezone") or "Asia/Ho_Chi_Minh").strip(),
+    )
+
+    hm_raw = data.get("health_monitor") or {}
+    hm_cfg = HealthMonitorConfig(
+        enabled=bool(hm_raw.get("enabled", False)),
+        interval_seconds=int(hm_raw.get("interval_seconds", 180)),
+        failure_threshold=int(hm_raw.get("failure_threshold", 2)),
+    )
+
+    vis_raw = data.get("vision") or {}
+    vis_key = str(
+        vis_raw.get("api_key") or os.environ.get("GEMINI_API_KEY") or ""
+    ).strip()
+    vis_cfg = VisionConfig(
+        enabled=bool(vis_raw.get("enabled", False)),
+        api_key=vis_key,
+        base_url=str(
+            vis_raw.get("base_url")
+            or os.environ.get("VISION_BASE_URL")
+            or "https://generativelanguage.googleapis.com/v1beta/openai"
+        )
+        .strip()
+        .rstrip("/"),
+        model=str(
+            vis_raw.get("model")
+            or os.environ.get("VISION_MODEL")
+            or "gemini-3.6-flash"
+        ).strip(),
+        describe_alerts=bool(vis_raw.get("describe_alerts", False)),
+        filter_false_alarms=bool(vis_raw.get("filter_false_alarms", False)),
+        timeout=int(vis_raw.get("timeout", 20)),
+    )
+
     srv_raw = data.get("server") or {}
     srv_cfg = ServerConfig(
         host=str(srv_raw.get("host") or os.environ.get("SERVER_HOST") or "0.0.0.0"),
@@ -252,7 +360,9 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
                 verify_ssl=bool(cam_raw.get("verify_ssl", True)),
                 timeout=int(cam_raw.get("timeout", 12)),
                 clip_duration=int(cam_raw.get("clip_duration", 8)),
-                aliases=[str(a).strip() for a in (cam_raw.get("aliases") or []) if str(a).strip()],
+                aliases=[
+                    str(a).strip() for a in (cam_raw.get("aliases") or []) if str(a).strip()
+                ],
                 enabled=bool(cam_raw.get("enabled", True)),
             )
         )
@@ -261,6 +371,11 @@ def load_config(config_path: str | Path | None = None) -> AppConfig:
         bot=bot_cfg,
         security=sec_cfg,
         cooldown=cd_cfg,
+        collage=col_cfg,
+        quota=q_cfg,
+        schedule=sch_cfg,
+        health_monitor=hm_cfg,
+        vision=vis_cfg,
         server=srv_cfg,
         cameras=cameras,
     )
